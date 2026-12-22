@@ -1,5 +1,6 @@
-// Codex panel logic: which clue entries are solved, locked or in progress.
-// The renderer draws these rows so the clue depth is visible at a glance.
+// Codex panel logic (v2, five clues): which entries are solved or locked.
+// The renderer draws these rows so the clue depth is visible at a glance:
+// solved count always equals locks open, checked by the Node test.
 
 import { CODEX_ENTRIES } from './clues.js';
 import { locksOpen, nextStepText } from './world.js';
@@ -17,12 +18,14 @@ export function codexRows(state) {
 }
 
 export function codexSummary(state) {
-  const solvedCount = codexRows(state).filter((row) => row.status === 'SOLVED').length;
+  const rows = codexRows(state);
+  const solvedCount = rows.filter((row) => row.status === 'SOLVED').length;
   return {
     solvedCount,
     total: CODEX_ENTRIES.length,
     percent: Math.round((solvedCount / CODEX_ENTRIES.length) * 100),
     locks: locksOpen(state),
+    totalLocks: 5,
     nextStep: nextStepText(state),
   };
 }

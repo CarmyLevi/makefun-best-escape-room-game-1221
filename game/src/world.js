@@ -1,12 +1,17 @@
-// Pure escape-room rules for The Clockwork Conservatory. No DOM access:
+// Pure escape-room rules for The Clockwork Conservatory v2. No DOM access:
 // the browser shell and the Node test both drive this same state machine.
+// Five chained locks: drawer keypad, glass cabinet, moon-fern watering
+// order, telescope crystal lens, exit dials + crank.
+// Score is asserted in tests: base 500 + 300 per lock + time bonus
+// (600 - escape seconds) + 250 no-hint bonus - 25 per wrong try.
 
-import { CRANK_TURNS_NEEDED, DIAL_SYMBOLS, DIAL_TARGET, DRAWER_CODE, EXAMINE_TEXT, hintForStage } from './clues.js';
+import { CRANK_TURNS_NEEDED, DIAL_SYMBOLS, DIAL_TARGET, DRAWER_CODE, EXAMINE_TEXT, WATER_ORDER, hintForStage } from './clues.js';
 
 export const STALL_SECONDS = 40;
 export const STALL_WRONG_STREAK = 3;
 
-export const SCORE_BASE = 1000;
+export const SCORE_BASE = 500;
+export const SCORE_PER_LOCK = 300;
 export const SCORE_TIME_BONUS_MAX = 600;
 export const SCORE_NO_HINT_BONUS = 250;
 export const SCORE_WRONG_PENALTY = 25;
@@ -27,11 +32,14 @@ export function createWorld(seed) {
     seed: seed >>> 0,
     elapsed: 0,
     lastProgressAt: 0,
-    locks: { drawer: false, cabinet: false, door: false },
+    locks: { drawer: false, cabinet: false, ferns: false, telescope: false, door: false },
     inventory: [],
     selectedItem: null,
     keypadBuffer: '',
     dials: [2, 0, 1],
+    canFilled: false,
+    watered: [],
+    lensInstalled: false,
     crankInstalled: false,
     crankTurns: 0,
     wrongAttempts: 0,
@@ -40,22 +48,24 @@ export function createWorld(seed) {
     hintLevel: 0,
     hintText: '',
     examined: {},
-    codexSolved: { code: false, cabinet: false, dials: false },
+    codexSolved: { code: false, cabinet: false, ferns: false, telescope: false, dials: false },
     focus: null,
-    message: 'Locked in the Clockwork Conservatory. Find a way out.',
+    message: 'Locked in the Clockwork Conservatory. Five locks guard the exit.',
     escaped: false,
     escapeTime: 0,
   };
 }
 
 export function locksOpen(state) {
-  return (state.locks.drawer ? 1 : 0) + (state.locks.cabinet ? 1 : 0) + (state.locks.door ? 1 : 0);
+  return Object.values(state.locks).filter(Boolean).length;
 }
 
 export function stageIndex(state) {
   if (!state.locks.drawer) return 0;
   if (!state.locks.cabinet) return 1;
-  return 2;
+  if (!state.locks.ferns) return 2;
+  if (!state.locks.telescope) return 3;
+  return 4;
 }
 
 function progress(state, message) {
@@ -81,12 +91,17 @@ export function examine(state, hotspotId) {
   const text = EXAMINE_TEXT[hotspotId];
   if (!text) return state;
   state.examined[hotspotId] = true;
-  state.focus = hotspotId === 'desk' ? 'desk' : hotspotId === 'door' ? 'door' : state.focus;
+  if (hotspotId === 'desk') state.focus = 'desk';
+  else if (hotspotId === 'door') state.focus = 'door';
+  else if (hotspotId === 'telescope') state.focus = 'telescope';
   state.message = text;
   if (!state.locks.drawer && state.examined.clock && state.examined.painting) {
     state.message += ' Two clues agree: the desk keypad takes 4 digits.';
   }
-  if (state.locks.cabinet && !state.locks.door && (hotspotId === 'telescope' || hotspotId === 'carpet')) {
+  if (state.locks.cabinet && !state.locks.ferns && hotspotId === 'books') {
+    state.message += ' The Star Map names the sky order: SUN, MOON, STAR.';
+  }
+  if (state.locks.telescope && !state.locks.door && (hotspotId === 'telescope' || hotspotId === 'carpet')) {
     state.message += ' The Star Map says the same. The door dials are next.';
   }
   return state;
@@ -132,6 +147,87 @@ export function selectItem(state, itemId) {
   return state;
 }
 
+export function fillCan(state) {
+  if (!state.inventory.includes('watering-can')) {
+    state.message = 'You need the Watering Can first. It is locked in the glass cabinet.';
+    return state;
+  }
+  if (state.canFilled) {
+    state.message = 'The watering can is already full of moonlit water.';
+    return state;
+  }
+  state.canFilled = true;
+  state.selectedItem = 'watering-can';
+  progress(state, 'You fill the watering can at the rain barrel. Now water the ferns in sky order.');
+  return state;
+}
+
+export function waterPlanter(state, which) {
+  if (state.locks.ferns) {
+    state.message = 'The moon orchid already bloomed. LOCK 3 is solved.';
+    return state;
+  }
+  if (!state.inventory.includes('watering-can')) {
+    state.message = 'The ferns are dry, but you have nothing to water them with yet.';
+    return state;
+  }
+  if (!state.canFilled) {
+    state.message = 'The watering can is empty. Fill it at the rain barrel under the window.';
+    return state;
+  }
+  const expected = WATER_ORDER[state.watered.length];
+  if (which !== expected) {
+    state.watered = [];
+    fail(state, 'The ferns shiver and close. Wrong order: the beds reset. The sky names SUN first.');
+    return state;
+  }
+  state.watered.push(which);
+  if (state.watered.length === WATER_ORDER.length) {
+    state.locks.ferns = true;
+    state.codexSolved.ferns = true;
+    state.inventory.push('crystal-lens');
+    state.selectedItem = 'crystal-lens';
+    progress(state, 'SUN, MOON, STAR watered. The moon orchid blooms and drops a Crystal Lens. LOCK 3 OPEN.');
+  } else {
+    progress(state, 'The ' + which.toUpperCase() + ' fern unfurls, glowing. Watered ' + state.watered.length + ' of 3.');
+  }
+  return state;
+}
+
+export function installLens(state) {
+  if (!state.inventory.includes('crystal-lens')) {
+    state.message = 'The telescope lens is cracked. You need a clear crystal lens first.';
+    return state;
+  }
+  if (state.lensInstalled) {
+    state.message = 'The Crystal Lens is already fitted. Press COUNT STARS.';
+    state.focus = 'telescope';
+    return state;
+  }
+  state.lensInstalled = true;
+  state.selectedItem = null;
+  state.focus = 'telescope';
+  progress(state, 'Crystal Lens clicks into the telescope. The stars snap into focus. Count them.');
+  return state;
+}
+
+export function countStars(state) {
+  if (state.locks.telescope) {
+    state.message = 'Already counted: 3 bright stars. LOCK 4 is solved.';
+    return state;
+  }
+  if (!state.lensInstalled) {
+    state.message = 'Cloudy glass. Fit the Crystal Lens before you can count anything.';
+    return state;
+  }
+  state.locks.telescope = true;
+  state.codexSolved.telescope = true;
+  state.inventory.push('crank');
+  state.selectedItem = 'crank';
+  progress(state, 'Three bright stars: SUN, MOON, STAR. A base compartment springs open: Crank Handle. LOCK 4 OPEN.');
+  return state;
+}
+
 export function useItemOn(state, itemId, targetId) {
   if (itemId === 'brass-key' && targetId === 'cabinet') {
     if (state.locks.cabinet) {
@@ -140,18 +236,23 @@ export function useItemOn(state, itemId, targetId) {
     }
     state.locks.cabinet = true;
     state.codexSolved.cabinet = true;
-    state.inventory.push('crank', 'star-map');
-    state.selectedItem = 'crank';
-    progress(state, 'The Brass Key turns. Cabinet open: Crank Handle and Star Map taken. LOCK 2 OPEN.');
+    state.inventory.push('watering-can', 'star-map');
+    state.selectedItem = 'watering-can';
+    progress(state, 'The Brass Key turns. Cabinet open: Watering Can and Star Map taken. LOCK 2 OPEN.');
     return state;
   }
+  if (itemId === 'watering-can' && targetId === 'barrel') return fillCan(state);
+  if (itemId === 'watering-can' && targetId.startsWith('planter-')) {
+    return waterPlanter(state, targetId.slice('planter-'.length));
+  }
+  if (itemId === 'crystal-lens' && targetId === 'telescope') return installLens(state);
   if (itemId === 'crank' && targetId === 'door') return installCrank(state);
   if (itemId === 'star-map') {
-    state.message = 'Star Map: set the dials SUN, then MOON, then STAR. Turn the crank three times.';
+    state.message = 'Star Map: SUN, then MOON, then STAR. Water the ferns so, set the dials so, turn the crank three times.';
     return state;
   }
   if (itemId === 'note') {
-    state.message = 'Gardener note: "The drawer code hides where time stopped."';
+    state.message = 'Gardener note: "Water the moon ferns in the order the sky names."';
     return state;
   }
   state.message = 'That does not fit there. Try another target.';
@@ -160,7 +261,7 @@ export function useItemOn(state, itemId, targetId) {
 
 export function installCrank(state) {
   if (!state.inventory.includes('crank')) {
-    state.message = 'You need the Crank Handle first. It is locked in the glass cabinet.';
+    state.message = 'You need the Crank Handle first. It hides behind the telescope lens.';
     return state;
   }
   if (state.crankInstalled) {
@@ -237,15 +338,18 @@ export function requestHint(state) {
 }
 
 export function computeScore(state) {
+  const lockBonus = locksOpen(state) * SCORE_PER_LOCK;
   const timeBonus = Math.max(0, SCORE_TIME_BONUS_MAX - Math.floor(state.escapeTime || state.elapsed));
   const noHintBonus = state.hintsUsed === 0 ? SCORE_NO_HINT_BONUS : 0;
   const penalty = state.wrongAttempts * SCORE_WRONG_PENALTY;
   return {
     base: SCORE_BASE,
+    lockBonus,
+    locks: locksOpen(state),
     timeBonus,
     noHintBonus,
     penalty,
-    total: SCORE_BASE + timeBonus + noHintBonus - penalty,
+    total: SCORE_BASE + lockBonus + timeBonus + noHintBonus - penalty,
   };
 }
 
@@ -253,6 +357,10 @@ export function nextStepText(state) {
   if (state.escaped) return 'Escaped. Play again to beat your time.';
   if (!state.locks.drawer) return 'Next: find the 4-digit drawer code.';
   if (!state.locks.cabinet) return 'Next: use the Brass Key on the glass cabinet.';
+  if (!state.canFilled && !state.locks.ferns) return 'Next: fill the can at the rain barrel.';
+  if (!state.locks.ferns) return 'Next: water SUN, then MOON, then STAR fern.';
+  if (!state.lensInstalled) return 'Next: fit the Crystal Lens in the telescope.';
+  if (!state.locks.telescope) return 'Next: count the stars through the telescope.';
   if (!state.crankInstalled) return 'Next: install the crank in the door socket.';
   if (!dialsCorrect(state)) return 'Next: set dials SUN - MOON - STAR.';
   if (state.crankTurns < CRANK_TURNS_NEEDED) return 'Next: turn the crank ' + (CRANK_TURNS_NEEDED - state.crankTurns) + ' more time(s).';

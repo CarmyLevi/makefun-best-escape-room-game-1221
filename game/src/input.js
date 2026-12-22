@@ -1,10 +1,12 @@
-// Mouse and keyboard input for The Clockwork Conservatory.
+// Mouse and keyboard input for The Clockwork Conservatory v2.
 // Clicks hit-test hotspots, panels and inventory slots, then call the
 // pure world rules so every interaction gets instant visual feedback.
+// Panels: desk keypad (LOCK 1), telescope lens (LOCK 4), exit dials (LOCK 5).
+// Ferns and the rain barrel are plain hotspot clicks with the can selected.
 
 import { HOTSPOTS, VIEW } from './config.js';
 import { UI_RECTS } from './render.js';
-import { backspaceKey, cycleDial, examine, installCrank, pressKey, requestHint, selectItem, submitCode, tryDoor, turnCrank, useItemOn } from './world.js';
+import { backspaceKey, countStars, cycleDial, examine, installCrank, installLens, pressKey, requestHint, selectItem, submitCode, tryDoor, turnCrank, useItemOn } from './world.js';
 
 function inside(x, y, r) {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -37,6 +39,10 @@ export function handleClick(state, x, y) {
       return state;
     }
   }
+  if (state.focus === 'telescope') {
+    if (inside(x, y, UI_RECTS.lensButton)) { installLens(state); return state; }
+    if (inside(x, y, UI_RECTS.countButton)) { countStars(state); return state; }
+  }
   if (state.focus === 'door') {
     for (const btn of UI_RECTS.dialButtons) {
       if (inside(x, y, btn)) { cycleDial(state, btn.dial, btn.dir); return state; }
@@ -58,7 +64,8 @@ export function handleClick(state, x, y) {
     if (!inside(x, y, spot)) continue;
     if (state.selectedItem) {
       useItemOn(state, state.selectedItem, spot.id);
-      if (spot.id === 'cabinet' || spot.id === 'door') state.focus = spot.id === 'door' ? 'door' : state.focus;
+      if (spot.id === 'door') state.focus = 'door';
+      if (spot.id === 'telescope') state.focus = 'telescope';
       return state;
     }
     examine(state, spot.id);
@@ -77,6 +84,10 @@ export function handleKey(state, key) {
     else if (key === 'Backspace') backspaceKey(state);
     return state;
   }
+  if (state.focus === 'telescope') {
+    if (key === 'Enter' || key === ' ') countStars(state);
+    return state;
+  }
   if (state.focus === 'door') {
     if (key === 'ArrowLeft') cycleDial(state, 0, -1);
     else if (key === 'ArrowRight') cycleDial(state, 0, 1);
@@ -87,7 +98,8 @@ export function handleKey(state, key) {
     return state;
   }
   if (key === '1') state.focus = 'desk';
-  if (key === '2') state.focus = 'door';
+  if (key === '2') state.focus = 'telescope';
+  if (key === '3') state.focus = 'door';
   if (key === 'Tab') state.focus = state.focus === 'desk' ? 'door' : 'desk';
   return state;
 }

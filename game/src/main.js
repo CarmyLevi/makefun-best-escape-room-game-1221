@@ -1,6 +1,6 @@
-// Browser shell for The Clockwork Conservatory: canvas setup, the frame
-// loop, screenshot staging via ?shot=, and event wiring. Game rules live
-// in world.js; drawing lives in render.js.
+// Browser shell for The Clockwork Conservatory v2 (five locks): canvas
+// setup, the frame loop, screenshot staging via ?shot=, and event wiring.
+// Game rules live in world.js; drawing lives in render.js.
 
 import { VIEW } from './config.js';
 import { handleClick, handleKey, hoverAt, toLogical } from './input.js';
@@ -20,6 +20,7 @@ const status = document.getElementById('status');
 
 const state = createWorld(seed);
 const view = { hoverId: null };
+// ?shot=cover|room|keypad|verdict stages a deterministic frame for review.
 if (shot) stageShot(shot, state);
 
 function draw() {
